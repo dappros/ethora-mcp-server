@@ -200,6 +200,7 @@ The widget answers with the app's active bot (`defaultBotInstanceId`). On an app
 | `ETHORA_MCP_PUBLIC_URL` | Public base URL advertised in discovery and used for `connectorUrl`, e.g. `https://mcp.chat.ethora.com/mcp` |
 | `ETHORA_MCP_TRUST_PROXY` | `true` takes the client IP from `X-Forwarded-For`; it is forwarded to the API so per-IP limits apply per caller |
 | `ETHORA_MCP_SESSION_TTL_MS` | Idle session eviction, default 4 hours |
+| `ETHORA_MCP_MAX_SESSIONS` | Open sessions kept at once, default 64; each holds about 2.5 MB, and past the cap the least recently used one is closed (its client re-initializes) |
 | `ETHORA_MCP_ACCOUNT_MEMORY_TTL_MS` | How long an account's remembered context (current app, agent, enabled groups) survives without a session, default 24 hours |
 | `ETHORA_MCP_AUTH_ISSUER` | Public URL of the OAuth authorization server (the Ethora API host); enables `/mcp/oauth` |
 | `ETHORA_MCP_WIDGET_URL` | Base URL of the hosted AI chat widget (`<url>/assistant.js`) for `ethora-widget-snippet-get` |

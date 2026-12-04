@@ -142,6 +142,12 @@ export async function startHttpServer(opts: HttpServerOptions) {
   const host = String(process.env.ETHORA_MCP_HTTP_HOST || "127.0.0.1")
   const port = envInt("ETHORA_MCP_HTTP_PORT", 3030)
   const sessionTtlMs = envInt("ETHORA_MCP_SESSION_TTL_MS", 4 * 60 * 60 * 1000)
+  // Each session holds its own McpServer with the whole tool catalogue, about
+  // 2.5 MB, and most clients never close theirs (auto-connects, crawlers), so
+  // the idle TTL alone let a busy host keep hundreds of them. Past the cap the
+  // least recently used session is closed; its client gets a 404 and
+  // re-initializes, as the protocol expects.
+  const maxSessions = Math.max(1, envInt("ETHORA_MCP_MAX_SESSIONS", 64))
   const trustProxy = envBool("ETHORA_MCP_TRUST_PROXY")
   const publicUrl = String(process.env.ETHORA_MCP_PUBLIC_URL || "").trim().replace(/\/+$/, "") || `http://${host}:${port}`
   const endpoint = publicUrl.endsWith("/mcp") ? publicUrl : `${publicUrl}/mcp`
@@ -303,6 +309,15 @@ export async function startHttpServer(opts: HttpServerOptions) {
     console.error(`[mcp-http] session ${sid} closed (${reason}) client=${entry.session.client || "?"}; active=${sessions.size}`)
   }
 
+  const evictLeastRecentlySeen = () => {
+    let oldest: string | undefined
+    let oldestAt = Infinity
+    for (const [sid, e] of sessions) {
+      if (e.session.lastSeenAt < oldestAt) { oldest = sid; oldestAt = e.session.lastSeenAt }
+    }
+    if (oldest) void closeEntry(oldest, `session cap ${maxSessions}`)
+  }
+
   const unauthorized = (res: Response, hadToken: boolean, description?: string) => {
     const parts = [`Bearer realm="ethora"`, `resource_metadata="${prmUrl}"`]
     if (hadToken) parts.push(`error="invalid_token"`)
@@ -394,6 +409,7 @@ export async function startHttpServer(opts: HttpServerOptions) {
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => session.id,
           onsessioninitialized: (id) => {
+            if (sessions.size >= maxSessions) evictLeastRecentlySeen()
             sessions.set(id, entry as Entry)
             console.error(`[mcp-http] session ${id} opened (${kind}) from ${session.clientIp || "?"} client=${session.client}; active=${sessions.size}`)
           },
