@@ -5,6 +5,8 @@
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Glama score](https://glama.ai/mcp/servers/dappros/ethora-mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/dappros/ethora-mcp-server)
 [![Wellknown: live](https://wellknown.network/agents/ethora-mcp-cli/badge.svg)](https://wellknown.network/agents/ethora-mcp-cli)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-dappros-ethora-mcp-server-ce7ca0df/badge.svg)](https://www.tensorblock.co/mcp/servers/github-dappros-ethora-mcp-server-ce7ca0df)
+
 
 **Add the hosted server in one click.** You sign in through your browser; there is nothing to install and no key to paste.
 
