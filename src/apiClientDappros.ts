@@ -525,11 +525,23 @@ export function walletERC20Transfer(toWallet: string, amount: number) {
 }
 
 // v2 chats (app-token auth)
+// Per-message sender of the broadcast routes. The API takes this `sender`
+// object (the worker splits `name` into first and last name) and rejects a
+// flat `senderName` in the body with 422. A sender without a name is skipped
+// by the worker, its photoUrl included.
+export type BroadcastSenderPayload = {
+  name?: string
+  firstName?: string
+  lastName?: string
+  photoUrl?: string
+}
+
 export function chatsBroadcastV2(payload: {
   text: string
   allRooms?: boolean
   chatIds?: string[]
   chatNames?: string[]
+  sender?: BroadcastSenderPayload
 }) {
   return httpClientDappros.post(`/v2/chats/broadcast`, payload)
 }
@@ -543,6 +555,7 @@ export function chatsBroadcastForAppV2(appId: string, payload: {
   allRooms?: boolean
   chatIds?: string[]
   chatNames?: string[]
+  sender?: BroadcastSenderPayload
 }) {
   return httpClientDappros.post(`/v2/apps/${String(appId || "").trim()}/chats/broadcast`, payload)
 }

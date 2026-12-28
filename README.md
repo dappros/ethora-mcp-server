@@ -291,7 +291,7 @@ Add `-e ETHORA_MCP_TRANSPORT=http -e ETHORA_MCP_HTTP_HOST=0.0.0.0 -p 3030:3030` 
 
 ## B2B provisioning (server integrations)
 
-With `ETHORA_B2B_TOKEN` configured, `ethora-auth-mode-set` switches the session to tenant-actor auth and `ethora-b2b-app-bootstrap-ai` creates an app, indexes sources (`crawlUrl`, `docs[]` as base64) and configures its bot in one call, with optional `llmProvider` and `llmModel`. `ethora-b2b-app-provision` adds app tokens and default rooms. `ethora-user-batch-create` plus `ethora-user-batch-job-wait` provision users asynchronously and `ethora-broadcast-send` plus `ethora-broadcast-job-wait` send a message to many rooms. `ethora-b2b-runbook-generate` prints the call order for your own automation.
+With `ETHORA_B2B_TOKEN` configured, `ethora-auth-mode-set` switches the session to tenant-actor auth and `ethora-b2b-app-bootstrap-ai` creates an app, indexes sources (`crawlUrl`, `docs[]` as base64) and configures its bot in one call, with optional `llmProvider` and `llmModel`. `ethora-b2b-app-provision` adds app tokens and default rooms. `ethora-user-batch-create` plus `ethora-user-batch-job-wait` provision users asynchronously and `ethora-broadcast-send` plus `ethora-broadcast-job-wait` send a message to many rooms, shown under the app's broadcast sender (`ethora-app-update`: `broadcastSenderName`, `broadcastSenderPhotoUrl`) or the call's own `senderName` and `senderPhotoUrl`. `ethora-b2b-runbook-generate` prints the call order for your own automation.
 
 ## Troubleshooting
 
