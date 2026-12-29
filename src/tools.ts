@@ -1040,11 +1040,13 @@ async function executeRecipeStep(tool: string, args: any, ctx: { lastJobId?: str
         }
         case "ethora-broadcast-send": {
             ensureTenantActorAuth()
-            const { text, allRooms, chatIds, chatNames } = args || {}
+            const { text, allRooms, chatIds, chatNames, senderName, senderPhotoUrl } = args || {}
             const payload: any = { text: String(text || "") }
             if (typeof allRooms === "boolean") payload.allRooms = allRooms
             if (Array.isArray(chatIds) && chatIds.length) payload.chatIds = chatIds
             if (Array.isArray(chatNames) && chatNames.length) payload.chatNames = chatNames
+            const sender = broadcastSenderPayload(senderName, senderPhotoUrl)
+            if (sender) payload.sender = sender
             const res = await chatsBroadcastV2(payload)
             const jobId = String(res?.data?.jobId || res?.data?.id || "")
             if (jobId) ctx.lastJobId = jobId
@@ -1573,11 +1575,25 @@ function agentSelectTool(server: McpServer) {
     )
 }
 
+// Builds the `sender` object of the broadcast routes from the flat tool inputs.
+// The API rejects a flat `senderName` with 422, and the worker ignores a sender
+// that has no name (its photoUrl included), so a photo alone is refused here
+// with a hint instead of being dropped without a trace.
+function broadcastSenderPayload(senderName: unknown, senderPhotoUrl: unknown): { name: string; photoUrl?: string } | undefined {
+    const name = typeof senderName === "string" ? senderName.trim() : ""
+    const photoUrl = typeof senderPhotoUrl === "string" ? senderPhotoUrl.trim() : ""
+    if (!name && !photoUrl) return undefined
+    if (!name) {
+        throw new Error("`senderPhotoUrl` needs `senderName`: the broadcast ignores a sender without a name. To change the avatar of the app's default sender use `ethora-app-update` with `broadcastSenderName` and `broadcastSenderPhotoUrl`.")
+    }
+    return photoUrl ? { name, photoUrl } : { name }
+}
+
 function chatsBroadcastTool(server: McpServer) {
     server.registerTool(
         "ethora-broadcast-send",
         {
-            description: "Enqueue an asynchronous broadcast job posting a message to one or more chat rooms of an app — returns a `jobId`; messages are not sent synchronously. Targeting is exclusive: `allRooms`, `chatIds`, or `chatNames`, not a mix.\nRequires: a selected app with at least one room (`ethora-chat-create`).\nAuth: app-token mode OR B2B mode with an explicit `appId`. Errors: 401/403 wrong auth; 400 no target or conflicting targets; 404 unknown `appId` or room. Related: track with `ethora-broadcast-job-wait`.",
+            description: "Enqueue an asynchronous broadcast job posting a message to one or more chat rooms of an app — returns a `jobId`; messages are not sent synchronously. Targeting is exclusive: `allRooms`, `chatIds`, or `chatNames`, not a mix. Messages show under the app's broadcast sender (set with `ethora-app-update`, else the app name and logo); `senderName` and `senderPhotoUrl` override it for this broadcast only.\nRequires: a selected app with at least one room (`ethora-chat-create`).\nAuth: app-token mode OR B2B mode with an explicit `appId`. Errors: 401/403 wrong auth; 400 no target or conflicting targets; 404 unknown `appId` or room; 422 `senderPhotoUrl` not an absolute URL. Related: track with `ethora-broadcast-job-wait`.",
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
             inputSchema: {
                 appId: z.string().optional().describe("24-char hex appId to broadcast in. Required in B2B mode unless already set via `ethora-app-select`; ignored in app-token mode (the token determines the app)."),
@@ -1585,15 +1601,19 @@ function chatsBroadcastTool(server: McpServer) {
                 allRooms: z.boolean().optional().describe("If true, broadcast to every room in the app. Mutually exclusive with `chatIds` and `chatNames`."),
                 chatIds: z.array(z.string()).optional().describe("Explicit list of chat ids to target. Mutually exclusive with `allRooms` and `chatNames`."),
                 chatNames: z.array(z.string()).optional().describe("Explicit list of chat JIDs or localparts to target. Mutually exclusive with `allRooms` and `chatIds`."),
+                senderName: z.string().max(120).optional().describe("Display name shown as the sender of this broadcast, e.g. `Community Team`. Defaults to the app's broadcast sender (`ethora-app-update`), else the app name."),
+                senderPhotoUrl: z.string().max(2048).optional().describe("Absolute https URL of the avatar shown next to `senderName` for this broadcast; needs `senderName`. Defaults to the broadcast sender's avatar, else the app logo."),
             },
         },
-        async function ({ appId, text, allRooms, chatIds, chatNames }) {
+        async function ({ appId, text, allRooms, chatIds, chatNames, senderName, senderPhotoUrl }) {
             try {
                 const ctx = resolveAppScopedV2Context(appId)
                 const payload: any = { text }
                 if (typeof allRooms === "boolean") payload.allRooms = allRooms
                 if (chatIds?.length) payload.chatIds = chatIds
                 if (chatNames?.length) payload.chatNames = chatNames
+                const sender = broadcastSenderPayload(senderName, senderPhotoUrl)
+                if (sender) payload.sender = sender
 
                 const res = useAppScopedRoute(ctx)
                     ? await chatsBroadcastForAppV2(ctx.appId!, payload)
@@ -2178,7 +2198,7 @@ function appUpdateTool(server: McpServer) {
     server.registerTool(
         'ethora-app-update',
         {
-            description: "Overwrites the fields you pass; previous values are not kept and cannot be restored from the API, so confirm changes to the prompt, name or settings with the user first. Update mutable fields on an app the caller owns (displayName, domainName, appTagline, primaryColor, botStatus). Partial update - omitted fields are left unchanged.\nRequires: an `appId` from `ethora-app-list` or `ethora-app-create`.\nAuth: user-auth mode, active session; the caller must own the app. Errors: 401 not logged in; 403 not owner; 404 unknown `appId`; 422 validation (e.g. `domainName` taken, `primaryColor` not `#RRGGBB`).",
+            description: "Overwrites the fields you pass; previous values are not kept and cannot be restored from the API, so confirm changes to the prompt, name or settings with the user first. Update mutable fields on an app the caller owns (displayName, domainName, appTagline, primaryColor, botStatus, broadcastSenderName, broadcastSenderPhotoUrl). Partial update - omitted fields are left unchanged. The broadcast sender is the name and avatar shown on messages posted through the app's broadcast API (`ethora-broadcast-send`, `ethora-message-send`) when the call passes no `senderName`; an empty string clears a value, and the app name and logo show then.\nRequires: an `appId` from `ethora-app-list` or `ethora-app-create`.\nAuth: user-auth mode, active session; the caller must own the app. Errors: 401 not logged in; 403 not owner; 404 unknown `appId`; 422 validation (e.g. `domainName` taken, `primaryColor` not `#RRGGBB`).",
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
             inputSchema: {
                 appId: z.string().optional().describe("24-char hex ObjectId of the app to update. Optional — defaults to the app most recently passed to `ethora-app-select`."),
@@ -2187,10 +2207,12 @@ function appUpdateTool(server: McpServer) {
                 appTagline: z.string().optional().describe("Short tagline shown on the public app landing page."),
                 appDescription: z.string().optional().describe("Deprecated alias for `appTagline`, kept so older callers keep working. Prefer `appTagline`."),
                 primaryColor: z.string().optional().describe("Primary brand color in hex `#RRGGBB` format (e.g. `#F54927`). Used throughout the app UI."),
-                botStatus: z.enum(["on", "off"]).optional().describe("`on` enables the AI bot for new conversations (requires a configured prompt — see `ethora-bot-update`); `off` disables it. Does not change the bot's configured prompt or sources.")
+                botStatus: z.enum(["on", "off"]).optional().describe("`on` enables the AI bot for new conversations (requires a configured prompt — see `ethora-bot-update`); `off` disables it. Does not change the bot's configured prompt or sources."),
+                broadcastSenderName: z.string().max(120).optional().describe("Default display name of messages posted through the app's broadcast API (`ethora-broadcast-send`, `ethora-message-send`) when the call passes no `senderName`. Omit to keep the current value; an empty string clears it, and the app name shows then."),
+                broadcastSenderPhotoUrl: z.string().max(2048).optional().describe("Absolute https URL of the avatar shown with the broadcast sender name (used only while a name is set). Omit to keep the current value; an empty string clears it, and the app logo shows then.")
             }
         },
-        async function ({ appId, displayName, domainName, appTagline, appDescription, primaryColor, botStatus }) {
+        async function ({ appId, displayName, domainName, appTagline, appDescription, primaryColor, botStatus, broadcastSenderName, broadcastSenderPhotoUrl }) {
             try {
                 const state = getClientState() as any
                 const effectiveAppId = appId || state.currentAppId
@@ -2216,6 +2238,14 @@ function appUpdateTool(server: McpServer) {
                 }
                 if (botStatus) {
                     changes.botStatus = botStatus
+                }
+                // Partial on purpose: the API expands `broadcastSender` into
+                // per-field updates, so sending only `name` keeps `photoUrl`.
+                // An empty string is a deliberate clear and must reach the API.
+                if (broadcastSenderName !== undefined || broadcastSenderPhotoUrl !== undefined) {
+                    changes.broadcastSender = {}
+                    if (broadcastSenderName !== undefined) changes.broadcastSender.name = broadcastSenderName.trim()
+                    if (broadcastSenderPhotoUrl !== undefined) changes.broadcastSender.photoUrl = broadcastSenderPhotoUrl.trim()
                 }
                 let result = await appUpdate(effectiveAppId, changes)
                 return asToolResult(ok(result.data, getDefaultMeta("ethora-app-update")))
